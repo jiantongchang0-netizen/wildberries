@@ -1,0 +1,10 @@
+{
+  "fixture_version": "2026-07-21.v1",
+  "source": "demo",
+  "disclaimer": "合成演示数据，不代表任何真实 Wildberries 店铺或广告账户。",
+  "own_products": [100000101, 100000102, 100000103],
+  "competitor_products": [200000201, 200000202, 200000203],
+  "campaigns": [900001, 900002, 900003, 900004],
+  "history_days": 30
+}
+
