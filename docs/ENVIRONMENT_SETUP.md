@@ -1,39 +1,70 @@
-# 外部环境准备记录
+# 外部环境准备与 Docker E 盘部署记录
 
 最后更新：2026-07-22（Asia/Shanghai）
 
-## 当前环境
+## 环境清单
 
 | 项目 | 状态 | 实际结果 |
 |---|---|---|
-| Git 验收分支 | PASS | `chore/beta-environment-validation`，起点 `c19c781b7540f6f5852216f6f0625d4b8334e47d` |
-| Windows | PASS | Windows 10 专业版 10.0.19045，64 位 |
-| 硬件虚拟化 | PASS | 固件虚拟化和 SLAT 已启用 |
-| 管理员预检 | PASS | 提升权限预检成功 |
-| Virtual Machine Platform | PASS | 已通过官方 DISM 启用；管理员复检为 `Enabled` |
-| Windows Subsystem for Linux | PASS | 已通过官方 DISM 启用；管理员复检为 `Enabled` |
-| WSL 2 | BLOCKED | `wsl --version` 已退出 0，但 Windows 标记需要重启后才能完成可用性验收 |
-| Docker Desktop | BLOCKED | Docker CLI 尚不存在 |
-| 磁盘 | PASS | 项目卷总计 80 GB，功能启用后剩余 10.47 GB |
-| 内存 | PASS | 15.92 GB |
+| Windows | PASS | Windows 10 Professional 10.0.19045 x64 |
+| PowerShell | PASS | 5.1.19041.6456 |
+| WSL 2 | PASS | WSL 2.7.10；默认发行版 `docker-desktop`，版本 2 |
+| Python | PASS | 3.14.6 |
+| Node/npm | PASS | Node 22.22.3；npm 10.9.8 |
+| Git | PASS | 2.55.0.windows.3；有效验收分支 |
+| Docker | PASS | Desktop 4.83.0；Client/Server 29.6.2；Compose 5.3.1 |
+| Docker daemon | PASS | `docker info` 和 `hello-world` 均成功 |
+| PostgreSQL | PASS | healthy；Alembic `0002` |
 
-详细的非敏感机器记录位于 Git 忽略文件 `runtime/validation/environment-preflight.json` 和 `runtime/validation/windows-admin-preflight.json`。
+## E 盘布局
 
-WSL 功能启用命令首次包装进程退出 1，因为旧 WSL 在功能切换过程中未完成 `--install`；随后提升权限复检确认两个必需功能均为 `Enabled`、`wsl --version` 退出 0，并确认 `pending_reboot=true`。没有把首次包装错误冒充成功。
+- Docker Desktop 主程序：`E:\Docker\Desktop`
+- Docker WSL 数据盘：`E:\Docker\Data\disk\docker_data.vhdx`
+- 迁移前 VHD 备份：`E:\Docker\MigrationBackup\docker_data.pre-move.vhdx`
+- 迁移前逻辑备份：`E:\Docker\MigrationBackup\wb-ad-intelligence-20260722T070215Z.dump`
 
-## 安全边界
+迁移时源 VHD 与备份 SHA-256 均为 `369fbde5e67d01029f45e04abdc8942c212ba1c6b04f08729c85ce285d674644`。恢复后的活动数据盘会随 Docker 使用继续增长，因此最终文件大小不再与迁移前静态备份相同。
 
-- `.env`、`runtime/`、`backups/`、`work/` 均由 Git 忽略。
-- `.env` 中非 Demo 密钥和管理员凭据已配置，但不会写入本文或日志。
-- `DEMO_MODE=false`、`WB_API_READ_ONLY=true`、`ENABLE_WB_WRITE_ACTIONS=false`、`PUBLIC_COLLECTION_ENABLED=false`。
-- Promotion 与 Analytics Token 保持为空，Docker/PostgreSQL 本地验收完成前不调用 WB API。
+原 `C:\Program Files\Docker\Docker` 和原用户目录 Docker VHD 均不存在。Docker Desktop 安装器仍在 `C:\Program Files\Docker\cli-plugins` 保存固定兼容插件副本；未用非标准 junction 替换它。
 
-## 重启续跑
+最终磁盘检查：C 盘约 8.68 GB 可用，E 盘约 4.89 GB 可用。E 盘还保留迁移前 VHD、安装器和一个新建空数据盘备份；清理前必须逐一确认文件用途，不得删除活动数据盘或唯一备份。
 
-若 Windows 功能启用后要求重启，请在重启后从项目根目录运行：
+## 运行安全配置
+
+- `.env`、`runtime/`、`backups/` 均被 Git 忽略。
+- `.env` 中只记录本地生成的高熵安全值；文档、日志和测试不保存值。
+- `DEMO_MODE=false`
+- `WB_API_READ_ONLY=true`
+- `ENABLE_WB_WRITE_ACTIONS=false`
+- `PUBLIC_COLLECTION_ENABLED=false`
+- Promotion 与 Analytics Token 当前为空。
+
+## 启动与验收
+
+当前机器实际使用：
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\resume-beta-validation.ps1
+$env:Path = "E:\Docker\Desktop\resources\bin;$env:Path"
+docker version
+docker compose version
+docker info
+docker compose up -d
+docker compose ps
 ```
 
-脚本只使用官方 `winget` 包 `Docker.DockerDesktop`，启动标准路径中的 Docker Desktop，最多等待 5 分钟，并以 `docker version`、`docker compose version`、`docker info` 和 `hello-world` 为验收依据。
+健康端点：
+
+- Backend：`http://localhost:8000/api/v1/system/health`
+- OpenAPI：`http://localhost:8000/openapi.json`
+- Frontend：`http://localhost:3000`
+- Frontend proxy：`http://localhost:3000/backend-api/system/health`
+
+四项在最终 restart 后均为 HTTP 200。PostgreSQL system identifier 与关键业务表行数在 restart 前后相同。
+
+## 重启续跑脚本
+
+`scripts/resume-beta-validation.ps1` 同时识别 E 盘当前安装路径和标准 C 盘路径，检查 daemon、Compose 和 hello-world。脚本不会写入 WB Token。
+
+## WB 安全输入
+
+本地环境全部通过后，使用 `scripts/set-wb-tokens.ps1` 的 SecureString 提示写入两个只读 Token；使用 `scripts/clear-wb-tokens.ps1` 只清除这两个字段。两个脚本均不显示完整 Token，也不修改其他 `.env` 设置。

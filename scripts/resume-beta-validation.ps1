@@ -13,6 +13,7 @@ function Get-DockerCommand {
         return $command.Source
     }
     foreach ($candidate in @(
+        "E:\Docker\Desktop\resources\bin\docker.exe",
         "C:\Program Files\Docker\Docker\resources\bin\docker.exe",
         "C:\ProgramData\DockerDesktop\version-bin\docker.exe"
     )) {
@@ -43,12 +44,18 @@ if (-not $docker) {
     throw "Docker CLI was not found after installation"
 }
 
-$desktop = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+$desktopCandidates = @(
+    "E:\Docker\Desktop\Docker Desktop.exe",
+    "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+)
+$desktop = $desktopCandidates | Where-Object {
+    Test-Path -LiteralPath $_ -PathType Leaf
+} | Select-Object -First 1
 if (-not (Get-Process "Docker Desktop" -ErrorAction SilentlyContinue)) {
-    if (-not (Test-Path -LiteralPath $desktop -PathType Leaf)) {
+    if (-not $desktop) {
         throw "Docker Desktop executable is missing"
     }
-    Start-Process -FilePath $desktop
+    Start-Process -FilePath $desktop -WindowStyle Hidden
 }
 
 $ready = $false

@@ -1,6 +1,6 @@
 # 运维手册
 
-最后更新：2026-07-21（Asia/Shanghai）。
+最后更新：2026-07-22（Asia/Shanghai）。
 
 ## 运行边界
 
@@ -104,14 +104,22 @@ seed 重复运行不会产生重复数据。切换真实模式前：
 
 ## 凭据验证与契约捕获
 
-在 `backend` 目录或通过 Makefile 执行：
+首次设置本地 Token 时，不要把 Token 放入命令参数或聊天。请从项目根目录运行安全输入脚本；两个提示均使用 `Read-Host -AsSecureString`，只更新被 Git 忽略的 `.env`：
 
-```bash
-make validate-wb
-python -m app.tools.validate_wb_credentials --account-id 1
+```powershell
+scripts\set-wb-tokens.ps1
 ```
 
-报告写入 Git 忽略的 `backend/var/wb-validation/`，只包含 Token 掩码、HTTP 状态、耗时、权限状态和安全错误类别。
+需要撤销本地 Token 时运行 `scripts\clear-wb-tokens.ps1`，它只清空 Promotion 和 Analytics 两个字段。
+
+设置完成后，从 `backend` 目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe -m app.tools.validate_wb_credentials `
+  --output-dir ..\runtime\validation
+```
+
+不得使用不受支持的 `--output <file>`。报告写入 Git 忽略的 `runtime/validation/`，只包含 Token 掩码、HTTP 状态、耗时、权限状态和安全错误类别。
 
 契约捕获示例：
 
