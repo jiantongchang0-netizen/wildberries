@@ -8,7 +8,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wb -d wb_ad_intelligence"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wb -d wb_ad_intelligence"]
+      start_period: 90s
       interval: 5s
       timeout: 5s
       retries: 12
@@ -25,7 +26,7 @@ services:
       WB_API_READ_ONLY: "true"
       ENABLE_WB_WRITE_ACTIONS: "false"
       PUBLIC_COLLECTION_ENABLED: ${PUBLIC_COLLECTION_ENABLED:-false}
-      CORS_ORIGINS: http://localhost:3000
+      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000"]}'
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -44,6 +45,7 @@ services:
         INTERNAL_API_URL: http://backend:8000/api/v1
     environment:
       INTERNAL_API_URL: http://backend:8000/api/v1
+      HOSTNAME: 0.0.0.0
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
