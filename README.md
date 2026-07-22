@@ -76,6 +76,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\start-wb-ad-inte
 
 登录用户名和密码读取本地 `.env` 中的 `ADMIN_USERNAME` 与 `ADMIN_PASSWORD`；不要把 `.env` 发给他人或提交 Git。
 
+如果忘记管理员密码，双击桌面“WB Ad Intelligence - 重置管理员密码”快捷方式，按安全提示输入新用户名和两次新密码。密码不会显示在控制台。
+
 首次建立新环境时才需要下面的手工 Compose 配置步骤：
 
 ```bash
