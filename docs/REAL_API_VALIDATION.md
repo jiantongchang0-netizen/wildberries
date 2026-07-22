@@ -4,7 +4,7 @@
 
 ## 结论
 
-当前真实 WB API 状态：**BLOCKED**。2026-07-22 外部环境预检未发现 Docker CLI 或仓库 `.env`，当前进程也未配置 `WB_PROMOTION_API_TOKEN`、`WB_ANALYTICS_API_TOKEN`、`DEMO_MODE` 和 `PUBLIC_COLLECTION_ENABLED`。本轮没有调用凭据验证工具或外部 API；不得用 2026-07-21 的 Demo/Mock/自动测试替代真实账户响应。
+当前真实 WB API 状态：**BLOCKED**。本地非 Demo `.env` 和安全边界已经配置并通过静态运行校验，但 Promotion/Analytics Token 仍为空；Windows 正等待 WSL 功能启用后的重启，Docker/PostgreSQL 尚未部署。本轮没有调用凭据验证工具或任何 WB API，不得用 Demo、Mock 或自动测试替代真实账户响应。
 
 官方契约核对来源：
 
@@ -30,6 +30,9 @@
 | 2026-07-22 | 本地环境模板 | 创建 `.env.local.template`，仅含占位符、安全只读开关和操作员输入字段；没有生成或写入真实随机密钥 |
 | 2026-07-22 | 运行目录与忽略规则 | 创建并验证 `backups/`、`runtime/validation/`、`runtime/contracts/`、`runtime/exports/` 可写；`.gitignore` 包含 `.env`、`runtime/`、`backups/` |
 | 2026-07-22 | Docker 三项检测 | CLI 仍缺失，检测包装器退出 40；未执行 Compose 或真实 API 验收 |
+| 2026-07-22 | Windows 管理员预检 | Windows 10 专业版 19045 x64；固件虚拟化/SLAT 已启用，内存 15.92 GB |
+| 2026-07-22 | WSL 功能启用与复检 | Virtual Machine Platform 与 WSL 均为 `Enabled`；`wsl --version` 退出 0；`pending_reboot=true` |
+| 2026-07-22 | 重启检查点 | 保存 `runtime/validation/resume-state.json`，创建 `scripts/resume-beta-validation.ps1`；未继续 Docker 或 WB API |
 | 2026-07-21 | `python -m pytest -q`（修改前） | 28 passed |
 | 2026-07-21 | `python -m pytest -q`（本轮最终全量） | 40 passed |
 | 2026-07-21 | `ruff check .` / `ruff format --check .` | 通过 |
