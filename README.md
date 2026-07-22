@@ -66,6 +66,18 @@ API 文档：`http://localhost:8000/docs`；健康检查：`http://localhost:800
 
 ## Docker 启动
 
+Windows 已配置环境可直接双击桌面上的“WB Ad Intelligence”快捷方式。它会启动 Docker Desktop、等待 PostgreSQL/后端/前端健康，然后打开 `http://localhost:3000`。
+
+也可以从项目根目录手动执行同一个一键启动脚本：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\start-wb-ad-intelligence.ps1
+```
+
+登录用户名和密码读取本地 `.env` 中的 `ADMIN_USERNAME` 与 `ADMIN_PASSWORD`；不要把 `.env` 发给他人或提交 Git。
+
+首次建立新环境时才需要下面的手工 Compose 配置步骤：
+
 ```bash
 cp .env.example .env
 # 填写 APP_SECRET_KEY、TOKEN_ENCRYPTION_KEY、ADMIN_PASSWORD
