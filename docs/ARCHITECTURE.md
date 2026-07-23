@@ -19,6 +19,7 @@ WB Ad Intelligence 是一个可本地运行、Docker 化、默认只读的广告
 - 数据：生产/Compose 使用 PostgreSQL；测试和零配置本地开发允许 SQLite，确保无 Token 也能运行 Demo。
 - 调度：MVP 使用进程内 APScheduler。部署多副本时必须迁移到独立 worker/队列，避免重复调度。
 - 公开采集：`FixturePublicCollector` 默认可用；Playwright 实现由 `PUBLIC_COLLECTION_ENABLED` 显式开启。
+- 竞品任务：`CompetitorMonitoringConfig` 保存每商品范围和频率，`CollectionJob` 保存异步状态；单进程执行器串行运行，到期任务由 APScheduler 触发。
 
 没有采用 Sites/D1 作为主存储：需求明确指定 FastAPI、PostgreSQL、Alembic、Docker Compose 和本地部署路径，D1/Worker 会使真实 API 同步、Playwright 和 Python 数据导出拆成另一套运行时。前端仍采用组件化、响应式和可访问性设计规范。
 

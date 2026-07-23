@@ -6,9 +6,18 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import case, func, select, text
-from sqlalchemy.orm import Session
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.core.security import (
@@ -25,7 +34,9 @@ from app.db.session import get_db
 from app.models import (
     AdvertisingCampaign,
     CampaignDailyStat,
+    CollectionJob,
     Product,
+    ProductSnapshot,
     Recommendation,
     SearchClusterStat,
     SearchPositionObservation,
@@ -37,7 +48,12 @@ from app.schemas.api import (
     AccountCreate,
     AccountOut,
     CampaignOut,
+    CollectionJobOut,
+    CollectionQueuedOut,
     CompetitorActivityOut,
+    CompetitorCollectionStatusOut,
+    CompetitorMonitoringConfigOut,
+    CompetitorMonitoringConfigUpdate,
     DashboardOut,
     DataQualityReport,
     HealthOut,
@@ -53,14 +69,23 @@ from app.schemas.api import (
     ProductOut,
     RecommendationOut,
     SearchClusterOut,
+    SearchPositionObservationOut,
     SyncJobOut,
     SyncRequest,
     TrendPoint,
 )
-from app.services.analytics.activity import activity_score
 from app.services.analytics.data_quality import evaluate_data_quality
 from app.services.analytics.metrics import RawMetrics, calculate_metrics
 from app.services.analytics.reconciliation import build_reconciliation
+from app.services.competitor.collection import (
+    ActiveCollectionJobError,
+    collected_field_count,
+    competitor_activity_data,
+    create_collection_job,
+    ensure_monitoring_config,
+    execute_collection_job,
+    next_collection_at,
+)
 from app.services.demo import seed_demo
 from app.services.exports.report import build_csv, build_excel
 from app.services.wildberries.client import WBAPIError, WildberriesClient
@@ -441,33 +466,148 @@ def competitor_activity(product_id: int, db: Db) -> CompetitorActivityOut:
     product = db.get(Product, product_id)
     if product is None or product.ownership_type != "competitor":
         raise HTTPException(404, "竞品不存在")
-    row = db.execute(
-        select(
-            func.count(SearchPositionObservation.id),
-            func.sum(case((SearchPositionObservation.sponsored_detected.is_(True), 1), else_=0)),
-            func.max(SearchPositionObservation.observed_at),
-            func.count(func.distinct(SearchPositionObservation.keyword)),
-        ).where(SearchPositionObservation.product_id == product_id)
-    ).one()
-    samples, sponsored, last_seen, keywords = (
-        int(row[0] or 0),
-        int(row[1] or 0),
-        row[2],
-        int(row[3] or 0),
+    return CompetitorActivityOut(product_id=product_id, **competitor_activity_data(db, product_id))
+
+
+def _competitor_or_404(db: Session, product_id: int) -> Product:
+    product = db.get(Product, product_id)
+    if product is None or product.ownership_type != "competitor":
+        raise HTTPException(404, "竞品不存在")
+    return product
+
+
+@protected_router.get(
+    "/competitors/{product_id}/monitoring-config",
+    response_model=CompetitorMonitoringConfigOut,
+    tags=["competitors"],
+)
+def get_monitoring_config(
+    product_id: int, db: Db, settings: AppSettings
+) -> CompetitorMonitoringConfigOut:
+    product = _competitor_or_404(db, product_id)
+    config = ensure_monitoring_config(db, product, settings=settings)
+    db.commit()
+    return CompetitorMonitoringConfigOut.model_validate(config)
+
+
+@protected_router.patch(
+    "/competitors/{product_id}/monitoring-config",
+    response_model=CompetitorMonitoringConfigOut,
+    tags=["competitors"],
+)
+def update_monitoring_config(
+    product_id: int,
+    payload: CompetitorMonitoringConfigUpdate,
+    db: Db,
+    settings: AppSettings,
+) -> CompetitorMonitoringConfigOut:
+    product = _competitor_or_404(db, product_id)
+    config = ensure_monitoring_config(db, product, settings=settings)
+    updates = payload.model_dump(exclude_unset=True)
+    if updates.get("max_search_pages", 1) > settings.competitor_max_search_pages:
+        raise HTTPException(422, f"最大搜索页数不能超过 {settings.competitor_max_search_pages}")
+    for field, value in updates.items():
+        setattr(config, field, value)
+    now = datetime.now(UTC)
+    if config.enabled and config.auto_paused and updates.get("enabled") is True:
+        config.auto_paused = False
+        config.consecutive_failures = 0
+    if not config.enabled or config.collection_frequency == "manual":
+        config.next_collection_at = None
+    elif any(field in updates for field in ("enabled", "collection_frequency")):
+        config.next_collection_at = next_collection_at(config.collection_frequency, now)
+    db.commit()
+    db.refresh(config)
+    return CompetitorMonitoringConfigOut.model_validate(config)
+
+
+@protected_router.post(
+    "/competitors/{product_id}/collect",
+    response_model=CollectionQueuedOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["competitors"],
+)
+def collect_competitor_now(
+    product_id: int,
+    background_tasks: BackgroundTasks,
+    db: Db,
+    settings: AppSettings,
+) -> CollectionQueuedOut:
+    product = _competitor_or_404(db, product_id)
+    if not settings.public_collection_enabled:
+        raise HTTPException(403, "公开采集未启用")
+    ensure_monitoring_config(db, product, settings=settings)
+    try:
+        job = create_collection_job(db, product.id, job_type="manual")
+    except ActiveCollectionJobError as exc:
+        raise HTTPException(409, f"竞品已有进行中的采集任务 #{exc.job_id}") from exc
+    job_id = job.id
+    factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    db.commit()
+    background_tasks.add_task(
+        execute_collection_job,
+        job_id,
+        factory,
+        settings=settings,
     )
-    normalized = Decimal(sponsored) / Decimal(samples) if samples else Decimal("0")
-    scored = activity_score(
-        samples=samples,
-        sponsored_rate=normalized,
-        keyword_coverage=min(Decimal(keywords) / Decimal("5"), Decimal("1")),
-        position_stability=Decimal("0.72"),
-        time_coverage=min(Decimal(samples) / Decimal("30"), Decimal("1")),
-        ranking_signal=Decimal("0.55"),
-        price_signal=Decimal("0.45"),
-        content_signal=Decimal("0.40"),
-        last_observed_at=last_seen,
+    return CollectionQueuedOut(job_id=job_id)
+
+
+@protected_router.get(
+    "/collection-jobs/{job_id}", response_model=CollectionJobOut, tags=["competitors"]
+)
+def collection_job_status(job_id: int, db: Db) -> CollectionJobOut:
+    job = db.get(CollectionJob, job_id)
+    if job is None:
+        raise HTTPException(404, "采集任务不存在")
+    return CollectionJobOut.model_validate(job)
+
+
+@protected_router.get(
+    "/competitors/{product_id}/collection-status",
+    response_model=CompetitorCollectionStatusOut,
+    tags=["competitors"],
+)
+def competitor_collection_status(
+    product_id: int, db: Db, settings: AppSettings
+) -> CompetitorCollectionStatusOut:
+    product = _competitor_or_404(db, product_id)
+    config = ensure_monitoring_config(db, product, settings=settings)
+    latest_job = db.scalar(
+        select(CollectionJob)
+        .where(CollectionJob.product_id == product_id)
+        .order_by(CollectionJob.created_at.desc(), CollectionJob.id.desc())
+        .limit(1)
     )
-    return CompetitorActivityOut(product_id=product_id, **scored)  # type: ignore[arg-type]
+    snapshots = list(
+        db.scalars(
+            select(ProductSnapshot)
+            .where(ProductSnapshot.product_id == product_id)
+            .order_by(ProductSnapshot.observed_at.desc())
+            .limit(50)
+        ).all()
+    )
+    rankings = list(
+        db.scalars(
+            select(SearchPositionObservation)
+            .where(SearchPositionObservation.product_id == product_id)
+            .order_by(SearchPositionObservation.observed_at.desc())
+            .limit(100)
+        ).all()
+    )
+    db.commit()
+    return CompetitorCollectionStatusOut(
+        product=ProductOut.model_validate(product),
+        public_collection_enabled=settings.public_collection_enabled,
+        config=CompetitorMonitoringConfigOut.model_validate(config),
+        latest_job=CollectionJobOut.model_validate(latest_job) if latest_job else None,
+        activity=CompetitorActivityOut(
+            product_id=product_id, **competitor_activity_data(db, product_id)
+        ),
+        snapshots=snapshots,
+        rankings=[SearchPositionObservationOut.model_validate(row) for row in rankings],
+        collected_field_count=collected_field_count(snapshots[0] if snapshots else None),
+    )
 
 
 @protected_router.get("/search-observations", tags=["competitors"])

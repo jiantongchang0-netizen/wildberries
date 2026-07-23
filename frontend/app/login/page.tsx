@@ -7,8 +7,8 @@ import { api, setToken } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("demo-admin");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const submit = async (event: FormEvent) => {
@@ -27,12 +27,11 @@ export default function LoginPage() {
         <div className="relative grid gap-3 sm:grid-cols-3">{[[BarChart3,"广告效率"],[Eye,"公开观察"],[ShieldCheck,"默认只读"]].map(([Icon,label]) => { const C = Icon as typeof BarChart3; return <div key={label as string} className="rounded-2xl border border-white/10 bg-white/[.06] p-4"><C className="mb-3 h-5 w-5 text-fuchsia-300"/><p className="text-sm font-semibold">{label as string}</p></div>; })}</div>
       </section>
       <section className="flex min-h-[640px] flex-col justify-center p-8 sm:p-12">
-        <div className="mx-auto w-full max-w-sm"><div className="mb-8"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-[#f1e8f5] text-[#7c2db8] lg:hidden"><LockKeyhole className="h-5 w-5"/></div><h2 className="text-2xl font-bold tracking-tight">进入分析工作台</h2><p className="mt-2 text-sm leading-6 text-[#756d7b]">MVP 使用本地管理员身份验证。生产部署前请更换所有默认凭据。</p></div>
-          <form onSubmit={submit} className="space-y-5"><label className="block"><span className="mb-1.5 block text-sm font-semibold">管理员账号</span><input aria-label="管理员账号" className="field" value={username} onChange={(e)=>setUsername(e.target.value)} autoComplete="username"/></label><label className="block"><span className="mb-1.5 block text-sm font-semibold">密码</span><input aria-label="密码" className="field" value={password} onChange={(e)=>setPassword(e.target.value)} type="password" autoComplete="current-password"/></label>{error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<button disabled={loading} className="btn-primary flex w-full items-center justify-center gap-2 py-3 disabled:opacity-60">{loading ? "正在验证…" : "登录"}<ArrowRight className="h-4 w-4"/></button></form>
-          <div className="mt-8 rounded-xl border border-purple-100 bg-purple-50/70 p-4 text-xs leading-5 text-purple-900"><strong>Demo 凭据：</strong> admin / demo-admin。演示数据不会被误认为真实 Wildberries 数据。</div>
+        <div className="mx-auto w-full max-w-sm"><div className="mb-8"><div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-[#f1e8f5] text-[#7c2db8] lg:hidden"><LockKeyhole className="h-5 w-5"/></div><h2 className="text-2xl font-bold tracking-tight">进入分析工作台</h2><p className="mt-2 text-sm leading-6 text-[#756d7b]">使用部署环境中配置的管理员凭据登录。</p></div>
+          <form onSubmit={submit} className="space-y-5"><label className="block"><span className="mb-1.5 block text-sm font-semibold">管理员账号</span><input aria-label="管理员账号" className="field" value={username} onChange={(e)=>setUsername(e.target.value)} autoComplete="username" required/></label><label className="block"><span className="mb-1.5 block text-sm font-semibold">密码</span><input aria-label="密码" className="field" value={password} onChange={(e)=>setPassword(e.target.value)} type="password" autoComplete="current-password" required/></label>{error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<button disabled={loading} className="btn-primary flex w-full items-center justify-center gap-2 py-3 disabled:opacity-60">{loading ? "正在验证…" : "登录"}<ArrowRight className="h-4 w-4"/></button></form>
+          <div className="mt-8 rounded-xl border border-purple-100 bg-purple-50/70 p-4 text-xs leading-5 text-purple-900">凭据不会预填或显示在页面中；会话令牌仅保存在当前浏览器标签页。</div>
         </div>
       </section>
     </div>
   </main>;
 }
-
