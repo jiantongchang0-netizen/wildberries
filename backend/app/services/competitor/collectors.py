@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlencode
 
 from app.core.config import get_settings
 
@@ -33,12 +34,43 @@ class PublicProductData:
     evidence: dict[str, object]
 
 
+@dataclass(frozen=True)
+class PublicSearchData:
+    nm_id: int
+    keyword: str
+    region: str
+    organic_position: int | None
+    page_number: int | None
+    sponsored_detected: bool | None
+    sponsored_position: int | None
+    observed_at: datetime
+    collection_status: str
+    evidence: dict[str, object]
+
+
 class PublicCollector(Protocol):
-    async def collect_product(self, nm_id: int, *, region: str) -> PublicProductData: ...
+    async def collect_product(
+        self, nm_id: int, *, region: str, save_evidence: bool = False
+    ) -> PublicProductData: ...
+
+    async def collect_search(
+        self,
+        nm_id: int,
+        *,
+        keyword: str,
+        region: str,
+        max_pages: int,
+        save_evidence: bool = False,
+    ) -> PublicSearchData: ...
 
 
 class FixturePublicCollector:
-    async def collect_product(self, nm_id: int, *, region: str) -> PublicProductData:
+    collector_version = "fixture-public-collector.v2"
+    selector_version = "fixture-public-search.v2"
+
+    async def collect_product(
+        self, nm_id: int, *, region: str, save_evidence: bool = False
+    ) -> PublicProductData:
         return PublicProductData(
             nm_id=nm_id,
             title=f"Демо-товар {nm_id}",
@@ -58,16 +90,65 @@ class FixturePublicCollector:
             evidence={"source": "demo", "region": region},
         )
 
+    async def collect_search(
+        self,
+        nm_id: int,
+        *,
+        keyword: str,
+        region: str,
+        max_pages: int,
+        save_evidence: bool = False,
+    ) -> PublicSearchData:
+        position = (nm_id + sum(ord(char) for char in keyword)) % max(1, max_pages * 100) + 1
+        page_number = min(max_pages, (position - 1) // 100 + 1)
+        sponsored = position % 3 == 0
+        return PublicSearchData(
+            nm_id=nm_id,
+            keyword=keyword,
+            region=region,
+            organic_position=position,
+            page_number=page_number,
+            sponsored_detected=sponsored,
+            sponsored_position=position if sponsored else None,
+            observed_at=datetime.now(UTC),
+            collection_status="success",
+            evidence={
+                "source": "demo",
+                "region": region,
+                "query": keyword,
+                "max_pages": max_pages,
+                "logged_in": False,
+                "personalization_risk": True,
+                "public_sponsored_marker_detected": sponsored,
+                "selector_version": self.selector_version,
+            },
+        )
+
 
 class PublicCollectionBlocked(RuntimeError):
-    def __init__(self, reason: str, *, evidence: dict[str, object] | None = None) -> None:
+    def __init__(
+        self,
+        reason: str,
+        *,
+        code: str = "access_limited",
+        evidence: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(reason)
         self.status = "blocked"
+        self.code = code
         self.evidence = evidence or {}
 
 
 class PublicPageStructureChanged(RuntimeError):
-    pass
+    def __init__(self, reason: str, *, evidence: dict[str, object] | None = None) -> None:
+        super().__init__(reason)
+        self.evidence = evidence or {}
+
+
+class PublicPageNotFound(RuntimeError):
+    def __init__(self, reason: str, *, evidence: dict[str, object] | None = None) -> None:
+        super().__init__(reason)
+        self.evidence = evidence or {}
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -156,7 +237,8 @@ def page_is_blocked(*, url: str, title: str, body_text: str) -> bool:
 class PlaywrightPublicCollector:
     """Low-rate public-page collector with no login, CAPTCHA solving, stealth or evasion."""
 
-    selector_version = "public-product-jsonld.v1"
+    collector_version = "playwright-public.v2"
+    selector_version = "public-product-jsonld-and-search.v2"
 
     def __init__(self) -> None:
         self._cache: dict[tuple[int, str], tuple[float, PublicProductData]] = {}
@@ -191,13 +273,33 @@ class PlaywrightPublicCollector:
             evidence["artifact_error"] = type(exc).__name__
         return evidence
 
-    async def collect_product(self, nm_id: int, *, region: str) -> PublicProductData:
+    async def _save_success_screenshot(self, page, nm_id: int, kind: str) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        settings = get_settings()
+        evidence: dict[str, object] = {}
+        try:
+            directory = Path(settings.public_collection_artifact_dir).resolve()
+            directory.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+            screenshot = directory / f"{stamp}-{nm_id}-{kind}.png"
+            await page.screenshot(path=str(screenshot), full_page=False)
+            evidence["screenshot_path"] = str(screenshot)
+        except Exception as exc:
+            evidence["screenshot_error"] = type(exc).__name__
+        return evidence
+
+    async def collect_product(
+        self, nm_id: int, *, region: str, save_evidence: bool = False
+    ) -> PublicProductData:
         settings = get_settings()
         if not settings.public_collection_enabled:
             raise RuntimeError("Public collection is disabled by configuration")
         cache_key = (nm_id, region)
         cached = self._cache.get(cache_key)
-        if cached and time.monotonic() - cached[0] < settings.public_collection_cache_seconds:
+        if (
+            cached
+            and time.monotonic() - cached[0] < settings.public_collection_cache_seconds
+            and (not save_evidence or "screenshot_path" in cached[1].evidence)
+        ):
             return cached[1]
         try:
             from playwright.async_api import async_playwright
@@ -227,6 +329,10 @@ class PlaywrightPublicCollector:
                             nm_id,
                             f"HTTP {response.status if response else 'unknown'}",
                         )
+                        if response is not None and response.status == 404:
+                            raise PublicPageNotFound(
+                                "Public product page returned HTTP 404", evidence=evidence
+                            )
                         raise PublicCollectionBlocked(
                             "Public page access was limited; collection stopped",
                             evidence=evidence,
@@ -239,6 +345,7 @@ class PlaywrightPublicCollector:
                         )
                         raise PublicCollectionBlocked(
                             "CAPTCHA or access limitation detected; collection stopped",
+                            code="captcha",
                             evidence=evidence,
                         )
                     json_ld = await page.locator(
@@ -252,7 +359,19 @@ class PlaywrightPublicCollector:
                             page, nm_id, "Expected semantic product fields were not found"
                         )
                         raise PublicPageStructureChanged(
-                            f"Public page structure changed; evidence={evidence}"
+                            "Public page structure changed", evidence=evidence
+                        )
+                    result_evidence: dict[str, object] = {
+                        "source_url": url,
+                        "region": region,
+                        "selector_version": self.selector_version,
+                        "logged_in": False,
+                        "personalization_risk": True,
+                        "sponsored_status": "unknown",
+                    }
+                    if save_evidence:
+                        result_evidence.update(
+                            await self._save_success_screenshot(page, nm_id, "product")
                         )
                     result = PublicProductData(
                         nm_id=nm_id,
@@ -274,17 +393,139 @@ class PlaywrightPublicCollector:
                         image_url=str(parsed["image_url"]) if parsed.get("image_url") else None,
                         sponsored_detected=None,
                         observed_at=datetime.now(UTC),
-                        evidence={
-                            "source_url": url,
-                            "region": region,
-                            "selector_version": self.selector_version,
-                            "logged_in": False,
-                            "personalization_risk": True,
-                            "sponsored_status": "unknown",
-                        },
+                        evidence=result_evidence,
                     )
                     self._cache[cache_key] = (time.monotonic(), result)
                     return result
+                finally:
+                    await context.close()
+                    await browser.close()
+
+    async def collect_search(
+        self,
+        nm_id: int,
+        *,
+        keyword: str,
+        region: str,
+        max_pages: int,
+        save_evidence: bool = False,
+    ) -> PublicSearchData:
+        settings = get_settings()
+        if not settings.public_collection_enabled:
+            raise RuntimeError("Public collection is disabled by configuration")
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError as exc:
+            raise RuntimeError(
+                "Install the optional collector dependencies to use Playwright"
+            ) from exc
+        async with self._lock:
+            delay = settings.public_collection_min_interval_seconds - (
+                time.monotonic() - self._last_request
+            )
+            if delay > 0:
+                await asyncio.sleep(delay)
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(headless=settings.playwright_headless)
+                context = await browser.new_context(
+                    locale="ru-RU", timezone_id=settings.default_timezone
+                )
+                page = await context.new_page()
+                observed_at = datetime.now(UTC)
+                try:
+                    for page_number in range(1, max_pages + 1):
+                        query = urlencode({"search": keyword, "page": page_number})
+                        url = f"https://www.wildberries.ru/catalog/0/search.aspx?{query}"
+                        response = await page.goto(
+                            url, wait_until="domcontentloaded", timeout=20_000
+                        )
+                        self._last_request = time.monotonic()
+                        if response is None or response.status >= 400:
+                            evidence = await self._save_failure_artifacts(
+                                page,
+                                nm_id,
+                                f"Search HTTP {response.status if response else 'unknown'}",
+                            )
+                            if response is not None and response.status == 404:
+                                raise PublicPageNotFound(
+                                    "Public search page returned HTTP 404", evidence=evidence
+                                )
+                            raise PublicCollectionBlocked(
+                                "Public search access was limited; collection stopped",
+                                evidence=evidence,
+                            )
+                        title_text = await page.title()
+                        body_text = (await page.locator("body").inner_text(timeout=5_000))[:5_000]
+                        if page_is_blocked(url=page.url, title=title_text, body_text=body_text):
+                            evidence = await self._save_failure_artifacts(
+                                page, nm_id, "Search CAPTCHA or access limitation detected"
+                            )
+                            raise PublicCollectionBlocked(
+                                "CAPTCHA or access limitation detected; collection stopped",
+                                code="captcha",
+                                evidence=evidence,
+                            )
+                        cards = page.locator("article[data-nm-id], [data-nm-id]")
+                        count = min(await cards.count(), 500)
+                        for index in range(count):
+                            card = cards.nth(index)
+                            value = await card.get_attribute("data-nm-id")
+                            if value != str(nm_id):
+                                continue
+                            card_text = (await card.inner_text(timeout=2_000)).lower()
+                            sponsored = True if "реклама" in card_text else None
+                            absolute_position = (page_number - 1) * 100 + index + 1
+                            result_evidence: dict[str, object] = {
+                                "source_url": url,
+                                "region": region,
+                                "query": keyword,
+                                "max_pages": max_pages,
+                                "logged_in": False,
+                                "personalization_risk": True,
+                                "public_sponsored_marker_detected": sponsored,
+                                "selector_version": self.selector_version,
+                            }
+                            if save_evidence:
+                                result_evidence.update(
+                                    await self._save_success_screenshot(page, nm_id, "search")
+                                )
+                            return PublicSearchData(
+                                nm_id=nm_id,
+                                keyword=keyword,
+                                region=region,
+                                organic_position=absolute_position,
+                                page_number=page_number,
+                                sponsored_detected=sponsored,
+                                sponsored_position=absolute_position if sponsored else None,
+                                observed_at=observed_at,
+                                collection_status="success",
+                                evidence=result_evidence,
+                            )
+                    not_found_evidence: dict[str, object] = {
+                        "region": region,
+                        "query": keyword,
+                        "max_pages": max_pages,
+                        "logged_in": False,
+                        "personalization_risk": True,
+                        "public_sponsored_marker_detected": None,
+                        "selector_version": self.selector_version,
+                    }
+                    if save_evidence:
+                        not_found_evidence.update(
+                            await self._save_success_screenshot(page, nm_id, "search-not-found")
+                        )
+                    return PublicSearchData(
+                        nm_id=nm_id,
+                        keyword=keyword,
+                        region=region,
+                        organic_position=None,
+                        page_number=None,
+                        sponsored_detected=None,
+                        sponsored_position=None,
+                        observed_at=observed_at,
+                        collection_status="not_found",
+                        evidence=not_found_evidence,
+                    )
                 finally:
                     await context.close()
                     await browser.close()

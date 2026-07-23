@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -71,6 +72,9 @@ class Product(TimestampMixin, Base):
     snapshots: Mapped[list[ProductSnapshot]] = relationship(
         back_populates="product", cascade="all, delete-orphan"
     )
+    monitoring_config: Mapped[CompetitorMonitoringConfig | None] = relationship(
+        back_populates="product", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class ProductSnapshot(Base):
@@ -92,7 +96,56 @@ class ProductSnapshot(Base):
     promotion_labels: Mapped[list[str] | None] = mapped_column(JSON)
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     collection_status: Mapped[str] = mapped_column(String(40), default="success")
+    payload_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     product: Mapped[Product] = relationship(back_populates="snapshots")
+
+
+class CompetitorMonitoringConfig(TimestampMixin, Base):
+    __tablename__ = "competitor_monitoring_configs"
+    __table_args__ = (Index("ix_competitor_monitoring_due", "enabled", "next_collection_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    region: Mapped[str] = mapped_column(String(160), default="Москва")
+    keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    collection_frequency: Mapped[str] = mapped_column(String(30), default="manual")
+    max_search_pages: Mapped[int] = mapped_column(default=1)
+    collect_product_page: Mapped[bool] = mapped_column(Boolean, default=True)
+    collect_search_position: Mapped[bool] = mapped_column(Boolean, default=True)
+    save_evidence: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_collection_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    consecutive_failures: Mapped[int] = mapped_column(default=0)
+    auto_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    product: Mapped[Product] = relationship(back_populates="monitoring_config")
+
+
+class CollectionJob(Base):
+    __tablename__ = "collection_jobs"
+    __table_args__ = (
+        Index("ix_collection_job_product_created", "product_id", "created_at"),
+        Index("ix_collection_job_status_created", "status", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    job_type: Mapped[str] = mapped_column(String(40), default="manual")
+    status: Mapped[str] = mapped_column(String(40), default="queued")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(default=0)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    collector_version: Mapped[str | None] = mapped_column(String(120))
+    selector_version: Mapped[str | None] = mapped_column(String(120))
+    records_created: Mapped[int] = mapped_column(default=0)
+    records_updated: Mapped[int] = mapped_column(default=0)
+    evidence_path: Mapped[str | None] = mapped_column(String(1000))
+    duration_ms: Mapped[int | None]
 
 
 class AdvertisingCampaign(TimestampMixin, Base):
@@ -201,6 +254,7 @@ class SearchPositionObservation(Base):
     sponsored_position: Mapped[int | None]
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     collection_status: Mapped[str] = mapped_column(String(40), default="success")
+    selector_version: Mapped[str | None] = mapped_column(String(120))
 
 
 class PublicPromotionObservation(Base):

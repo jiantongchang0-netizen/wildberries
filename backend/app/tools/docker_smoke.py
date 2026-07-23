@@ -45,6 +45,8 @@ def main() -> int:
         "BACKEND_PORT": "18000",
         "FRONTEND_PORT": "13000",
         "DEMO_MODE": "true",
+        "ADMIN_USERNAME": "admin",
+        "ADMIN_PASSWORD": "demo-admin",
     }
     base = [docker, "compose", "-f", str(compose_file), "-p", project]
 

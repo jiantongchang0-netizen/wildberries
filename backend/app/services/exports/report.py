@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from openpyxl import Workbook
@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models import (
     AdvertisingCampaign,
     CampaignDailyStat,
@@ -20,19 +21,50 @@ from app.models import (
     Recommendation,
     SearchClusterStat,
     SearchPositionObservation,
-    SyncJob,
 )
+from app.services.analytics.data_quality import evaluate_data_quality
 
 HEADER_FILL = PatternFill("solid", fgColor="4C1D95")
 HEADER_FONT = Font(color="FFFFFF", bold=True)
+SOURCE_LABELS = {
+    "demo": "演示数据",
+    "official_api": "官方 API 数据",
+    "public": "公开观察数据",
+    "public_observation": "公开观察数据",
+    "estimate": "估算数据",
+    "estimated": "估算数据",
+}
 
 
 def _as_cell(value: object) -> object:
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.replace(tzinfo=None)
     return float(value) if isinstance(value, Decimal) else value
 
 
+def _source_label(metadata: dict[str, object] | None, fallback: str) -> str:
+    source = str((metadata or {}).get("source", "")).strip().lower()
+    if not source:
+        return fallback
+    return SOURCE_LABELS.get(source, "未知数据来源")
+
+
+def _summary_source_label(labels: Iterable[str]) -> str:
+    distinct = set(labels)
+    if not distinct:
+        return "无数据"
+    if len(distinct) == 1:
+        return distinct.pop()
+    return "混合数据"
+
+
 def _finish_sheet(
-    ws, *, money_columns: Iterable[int] = (), percent_columns: Iterable[int] = ()
+    ws,
+    *,
+    money_columns: Iterable[int] = (),
+    percent_columns: Iterable[int] = (),
+    wrap_columns: Iterable[int] = (),
+    minimum_width: int = 12,
 ) -> None:  # type: ignore[no-untyped-def]
     ws.freeze_panes = "A2"
     if ws.max_row and ws.max_column:
@@ -40,15 +72,18 @@ def _finish_sheet(
     for cell in ws[1]:
         cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
-        cell.alignment = Alignment(horizontal="center")
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     for column_index in range(1, ws.max_column + 1):
         values = [
             str(ws.cell(row, column_index).value or "")
             for row in range(1, min(ws.max_row, 100) + 1)
         ]
         ws.column_dimensions[get_column_letter(column_index)].width = min(
-            max(map(len, values), default=8) + 2, 40
+            max(minimum_width, max(map(len, values), default=8) + 2), 40
         )
+    for column in wrap_columns:
+        for row in range(2, ws.max_row + 1):
+            ws.cell(row, column).alignment = Alignment(vertical="top", wrap_text=True)
     for column in money_columns:
         for row in range(2, ws.max_row + 1):
             ws.cell(row, column).number_format = '#,##0.00 "₽"'
@@ -58,6 +93,8 @@ def _finish_sheet(
 
 
 def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
+    settings = get_settings()
+    configured_record_label = "演示数据" if settings.demo_mode else "官方 API 数据"
     wb = Workbook()
     wb.remove(wb.active)
 
@@ -78,20 +115,23 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
         ).all()
     )
 
+    product_labels = [
+        "演示数据"
+        if settings.demo_mode
+        else ("官方 API 数据" if row.ownership_type == "own" else "公开观察数据")
+        for row in products
+    ]
+    campaign_labels = [configured_record_label for _ in campaigns]
+    daily_labels = [_source_label(row.raw_payload, configured_record_label) for row in daily]
+
     ws = wb.create_sheet("Summary")
     ws.append(["字段", "值", "数据性质"])
     ws.append(["日期范围", f"{date_from.isoformat()} — {date_to.isoformat()}", "系统参数"])
-    ws.append(
-        [
-            "商品数",
-            len(products),
-            "演示数据" if any(p.nm_id == 100000101 for p in products) else "官方/用户数据",
-        ]
-    )
-    ws.append(["活动数", len(campaigns), "演示/官方 API 数据"])
-    ws.append(["日报记录数", len(daily), "演示/官方 API 数据"])
+    ws.append(["商品数", len(products), _summary_source_label(product_labels)])
+    ws.append(["活动数", len(campaigns), _summary_source_label(campaign_labels)])
+    ws.append(["日报记录数", len(daily), _summary_source_label(daily_labels)])
     ws.append(["声明", "竞品数据仅为公开观察；活跃度为估算，不是费用事实。", "合规说明"])
-    _finish_sheet(ws)
+    _finish_sheet(ws, wrap_columns=(1, 2, 3))
 
     ws = wb.create_sheet("Products")
     ws.append(
@@ -109,7 +149,7 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
             "数据标签",
         ]
     )
-    for row in products:
+    for row, source_label in zip(products, product_labels, strict=True):
         ws.append(
             [
                 row.id,
@@ -122,16 +162,27 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 _as_cell(row.discount_percent),
                 _as_cell(row.rating),
                 row.review_count,
-                "官方 API/演示" if row.ownership_type == "own" else "公开观察/演示",
+                source_label,
             ]
         )
     _finish_sheet(ws, money_columns=(6, 7), percent_columns=(8,))
 
     ws = wb.create_sheet("Campaigns")
     ws.append(
-        ["ID", "外部活动 ID", "名称", "类型", "支付模式", "状态", "日预算", "总预算", "最后同步"]
+        [
+            "ID",
+            "外部活动 ID",
+            "名称",
+            "类型",
+            "支付模式",
+            "状态",
+            "日预算",
+            "总预算",
+            "最后同步",
+            "数据来源",
+        ]
     )
-    for row in campaigns:
+    for row, source_label in zip(campaigns, campaign_labels, strict=True):
         ws.append(
             [
                 row.id,
@@ -142,7 +193,8 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 row.status,
                 _as_cell(row.daily_budget),
                 _as_cell(row.total_budget),
-                row.last_synced_at,
+                _as_cell(row.last_synced_at),
+                source_label,
             ]
         )
     _finish_sheet(ws, money_columns=(7, 8))
@@ -168,7 +220,7 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
         "数据来源",
     ]
     ws.append(headers)
-    for row in daily:
+    for row, source_label in zip(daily, daily_labels, strict=True):
         ws.append(
             [
                 row.stat_date,
@@ -187,10 +239,15 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 _as_cell(row.cpo),
                 _as_cell(row.roas),
                 _as_cell(row.drr),
-                (row.raw_payload or {}).get("source", "official_api"),
+                source_label,
             ]
         )
-    _finish_sheet(ws, money_columns=(6, 9, 11, 12, 14), percent_columns=(10, 13, 16))
+    _finish_sheet(
+        ws,
+        money_columns=(6, 9, 11, 12, 14),
+        percent_columns=(10, 13, 16),
+        wrap_columns=(17,),
+    )
 
     ws = wb.create_sheet("Search Clusters")
     ws.append(
@@ -208,6 +265,7 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
             "CPC",
             "CPM",
             "转化率",
+            "数据来源",
         ]
     )
     for row in clusters:
@@ -226,6 +284,7 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 _as_cell(row.cpc),
                 _as_cell(row.cpm),
                 _as_cell(row.conversion_rate),
+                configured_record_label,
             ]
         )
     _finish_sheet(ws, money_columns=(7, 11, 12), percent_columns=(10, 13))
@@ -250,7 +309,7 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
         ws.append(
             [
                 row.product_id,
-                row.observed_at,
+                _as_cell(row.observed_at),
                 _as_cell(row.price),
                 _as_cell(row.original_price),
                 _as_cell(row.discount_percent),
@@ -259,7 +318,10 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 row.availability_status,
                 ", ".join(row.promotion_labels or []),
                 row.collection_status,
-                "公开观察数据/演示",
+                _source_label(
+                    row.raw_payload,
+                    "演示数据" if settings.demo_mode else "公开观察数据",
+                ),
             ]
         )
     _finish_sheet(ws, money_columns=(3, 4), percent_columns=(5,))
@@ -287,13 +349,16 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 row.product_id,
                 row.keyword,
                 row.region,
-                row.observed_at,
+                _as_cell(row.observed_at),
                 row.organic_position,
                 row.page_number,
                 row.sponsored_detected,
                 row.sponsored_position,
                 row.collection_status,
-                "公开观察数据/演示",
+                _source_label(
+                    row.evidence,
+                    "演示数据" if settings.demo_mode else "公开观察数据",
+                ),
             ]
         )
     _finish_sheet(ws)
@@ -310,19 +375,40 @@ def build_excel(db: Session, date_from: date, date_to: date) -> bytes:
                 row.confidence,
                 row.severity,
                 str(row.evidence),
-                row.created_at,
-                "建议（不自动执行）",
+                _as_cell(row.created_at),
+                _source_label(
+                    row.evidence,
+                    "演示数据" if settings.demo_mode else "估算数据",
+                ),
             ]
         )
     _finish_sheet(ws)
 
     ws = wb.create_sheet("Data Quality")
-    ws.append(["检查项", "值", "说明"])
-    ws.append(["日报范围", f"{date_from} — {date_to}", "缺失日不插值"])
-    ws.append(["空值规则", "保留 null", "不适用/缺失/除零不写 0"])
-    ws.append(["同步任务数", db.query(SyncJob).count(), "包含成功与失败记录"])
-    ws.append(["竞品声明", "估算", "不推断费用、预算、CPC 或 ROAS"])
-    _finish_sheet(ws)
+    quality = evaluate_data_quality(db, date_from, date_to, settings)
+    ws.append(["状态", "检查代码", "范围", "日期", "观测值", "说明"])
+    ws.append(
+        [
+            quality.status,
+            "scan_summary",
+            "portfolio",
+            f"{date_from} — {date_to}",
+            f"完整度 {quality.completeness_percent}%",
+            f"实际扫描发现 {quality.anomaly_count} 个异常、{len(quality.issues)} 个问题。",
+        ]
+    )
+    for issue in quality.issues:
+        ws.append(
+            [
+                issue.status,
+                issue.code,
+                issue.scope,
+                issue.stat_date,
+                issue.observed_value,
+                issue.message,
+            ]
+        )
+    _finish_sheet(ws, wrap_columns=(2, 3, 5, 6))
 
     buffer = io.BytesIO()
     wb.save(buffer)

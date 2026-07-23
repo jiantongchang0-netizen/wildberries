@@ -233,9 +233,141 @@ class CompetitorActivityOut(BaseModel):
     score: Decimal | None
     confidence: Literal["low", "medium", "high"]
     sample_count: int
+    distinct_timepoints: int
+    first_observed_at: datetime | None
     last_observed_at: datetime | None
     formula: str
     disclaimer: str
+    explanation: str
+
+
+CollectionFrequency = Literal["manual", "daily", "twice_daily", "weekly"]
+
+
+class CompetitorMonitoringConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    region: str | None = Field(default=None, min_length=1, max_length=160)
+    keywords: list[str] | None = Field(default=None, max_length=20)
+    collection_frequency: CollectionFrequency | None = None
+    max_search_pages: int | None = Field(default=None, ge=1, le=3)
+    collect_product_page: bool | None = None
+    collect_search_position: bool | None = None
+    save_evidence: bool | None = None
+
+    @field_validator("region")
+    @classmethod
+    def trim_region(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("keywords")
+    @classmethod
+    def normalize_keywords(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            item = value.strip()
+            key = item.casefold()
+            if item and key not in seen:
+                normalized.append(item)
+                seen.add(key)
+        if len(normalized) > 20:
+            raise ValueError("最多允许 20 个关键词")
+        return normalized
+
+
+class CompetitorMonitoringConfigOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    enabled: bool
+    region: str
+    keywords: list[str]
+    collection_frequency: CollectionFrequency
+    max_search_pages: int
+    collect_product_page: bool
+    collect_search_position: bool
+    save_evidence: bool
+    last_collected_at: datetime | None
+    next_collection_at: datetime | None
+    consecutive_failures: int
+    auto_paused: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CollectionJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    job_type: str
+    status: Literal[
+        "queued", "running", "success", "partial_success", "failed", "blocked", "cancelled"
+    ]
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    attempts: int
+    error_code: str | None
+    error_message: str | None
+    collector_version: str | None
+    selector_version: str | None
+    records_created: int
+    records_updated: int
+    evidence_path: str | None
+    duration_ms: int | None
+
+
+class CollectionQueuedOut(BaseModel):
+    job_id: int
+    status: Literal["queued"] = "queued"
+
+
+class ProductSnapshotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    observed_at: datetime
+    price: Decimal | None
+    original_price: Decimal | None
+    discount_percent: Decimal | None
+    rating: Decimal | None
+    review_count: int | None
+    availability_status: str | None
+    delivery_text: str | None
+    promotion_labels: list[str] | None
+    collection_status: str
+    payload_hash: str | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class SearchPositionObservationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    keyword: str
+    region: str
+    observed_at: datetime
+    organic_position: int | None
+    page_number: int | None
+    sponsored_detected: bool | None
+    sponsored_position: int | None
+    evidence: dict[str, Any] | None
+    collection_status: str
+    selector_version: str | None
+
+
+class CompetitorCollectionStatusOut(BaseModel):
+    product: ProductOut
+    public_collection_enabled: bool
+    config: CompetitorMonitoringConfigOut
+    latest_job: CollectionJobOut | None
+    activity: CompetitorActivityOut
+    snapshots: list[ProductSnapshotOut]
+    rankings: list[SearchPositionObservationOut]
+    collected_field_count: int
 
 
 class ErrorBody(BaseModel):

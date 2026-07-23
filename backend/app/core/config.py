@@ -28,8 +28,14 @@ class Settings(BaseSettings):
     public_collection_enabled: bool = False
     public_collection_min_interval_seconds: float = 10.0
     public_collection_cache_seconds: int = 3600
-    public_collection_artifact_dir: str = "var/collector-failures"
+    public_collection_artifact_dir: str = "runtime/competitor-evidence"
     playwright_headless: bool = True
+    competitor_collection_max_concurrency: int = Field(default=1, ge=1, le=1)
+    competitor_collection_timeout_seconds: float = 45.0
+    competitor_max_search_pages: int = 3
+    competitor_evidence_retention_days: int = 14
+    competitor_failure_pause_threshold: int = 5
+    competitor_evidence_dir: str = "runtime/competitor-evidence"
     demo_mode: bool = True
     scheduler_enabled: bool = True
     log_level: str = "INFO"

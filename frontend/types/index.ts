@@ -167,3 +167,100 @@ export type Health = {
   rate_limit_count: number;
   collector_failure_count: number;
 };
+
+export type CollectionFrequency = "manual" | "daily" | "twice_daily" | "weekly";
+
+export type CompetitorMonitoringConfig = {
+  id: number;
+  product_id: number;
+  enabled: boolean;
+  region: string;
+  keywords: string[];
+  collection_frequency: CollectionFrequency;
+  max_search_pages: number;
+  collect_product_page: boolean;
+  collect_search_position: boolean;
+  save_evidence: boolean;
+  last_collected_at: string | null;
+  next_collection_at: string | null;
+  consecutive_failures: number;
+  auto_paused: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CollectionJob = {
+  id: number;
+  product_id: number;
+  job_type: string;
+  status: "queued" | "running" | "success" | "partial_success" | "failed" | "blocked" | "cancelled";
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  attempts: number;
+  error_code: string | null;
+  error_message: string | null;
+  collector_version: string | null;
+  selector_version: string | null;
+  records_created: number;
+  records_updated: number;
+  evidence_path: string | null;
+  duration_ms: number | null;
+};
+
+export type CompetitorActivity = {
+  product_id: number;
+  score: number | null;
+  confidence: "low" | "medium" | "high";
+  sample_count: number;
+  distinct_timepoints: number;
+  first_observed_at: string | null;
+  last_observed_at: string | null;
+  formula: string;
+  disclaimer: string;
+  explanation: string;
+};
+
+export type ProductSnapshot = {
+  id: number;
+  product_id: number;
+  observed_at: string;
+  price: number | null;
+  original_price: number | null;
+  discount_percent: number | null;
+  rating: number | null;
+  review_count: number | null;
+  availability_status: string | null;
+  delivery_text: string | null;
+  promotion_labels: string[] | null;
+  collection_status: string;
+  payload_hash: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+};
+
+export type SearchPositionObservation = {
+  id: number;
+  product_id: number;
+  keyword: string;
+  region: string;
+  observed_at: string;
+  organic_position: number | null;
+  page_number: number | null;
+  sponsored_detected: boolean | null;
+  sponsored_position: number | null;
+  evidence: Record<string, unknown> | null;
+  collection_status: string;
+  selector_version: string | null;
+};
+
+export type CompetitorCollectionStatus = {
+  product: Product;
+  public_collection_enabled: boolean;
+  config: CompetitorMonitoringConfig;
+  latest_job: CollectionJob | null;
+  activity: CompetitorActivity;
+  snapshots: ProductSnapshot[];
+  rankings: SearchPositionObservation[];
+  collected_field_count: number;
+};

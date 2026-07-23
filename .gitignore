@@ -21,4 +21,5 @@ backend/var/
 var/
 backups/
 runtime/
+runtime/competitor-evidence/
 work/

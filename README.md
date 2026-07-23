@@ -7,7 +7,8 @@ Wildberries 自有商品广告分析与竞品公开监控系统。项目包含 F
 - 解析单个或批量 Wildberries 商品链接/nmId，校验域名并去重。
 - 在无真实 Token 时装载 6 个商品、4 个活动、30 天统计与公开观察演示数据。
 - 计算 CTR、CPC、CPM、加购率、转化率、CPO、ROAS 与 DRR；缺失或除零返回 `null`。
-- 展示仪表盘、活动、搜索簇、商品、竞品活跃度估算、建议和同步状态。
+- 展示仪表盘、活动、搜索簇、商品、竞品公开快照/关键词排名、活跃度估算、建议和同步状态。
+- 为每个竞品配置地区、最多 20 个关键词和手动/每天/每天两次/每周频率；任务异步执行、去重、退避并记录失败证据。
 - 保存自有 Seller API Token 的加密引用；只回显掩码状态。
 - 调用已由 Wildberries 官方文档确认的只读端点，并处理超时、429、`Retry-After`、退避、响应验证和限流。
 - 导出带格式的 9 工作表 Excel 和 UTF-8 CSV。
@@ -66,6 +67,20 @@ API 文档：`http://localhost:8000/docs`；健康检查：`http://localhost:800
 
 ## Docker 启动
 
+Windows 已配置环境可直接双击桌面上的“WB Ad Intelligence”快捷方式。它会启动 Docker Desktop、等待 PostgreSQL/后端/前端健康，然后打开 `http://localhost:3000`。
+
+也可以从项目根目录手动执行同一个一键启动脚本：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\start-wb-ad-intelligence.ps1
+```
+
+登录用户名和密码读取本地 `.env` 中的 `ADMIN_USERNAME` 与 `ADMIN_PASSWORD`；不要把 `.env` 发给他人或提交 Git。
+
+如果忘记管理员密码，双击桌面“WB Ad Intelligence - 重置管理员密码”快捷方式，按安全提示输入新用户名和两次新密码。密码不会显示在控制台。
+
+首次建立新环境时才需要下面的手工 Compose 配置步骤：
+
 ```bash
 cp .env.example .env
 # 填写 APP_SECRET_KEY、TOKEN_ENCRYPTION_KEY、ADMIN_PASSWORD
@@ -101,6 +116,21 @@ python -m app.tools.capture_wb_contract --endpoint campaign-stats --campaign-id 
 ## 添加商品
 
 进入“商品管理”，每行输入一个标准 URL、带查询参数的 URL、移动端 URL 或 nmId，选择“自有商品”或“竞品”。解析器不会跟随短链重定向，也不会对任意 URL 发起请求；无法直接解析的短链应先由用户在浏览器中展开。
+
+## 竞品公开监控
+
+进入“竞品监控”后，可以为每个竞品保存地区、关键词、采集频率、最大搜索页数、商品页/排名开关和证据开关。`PUBLIC_COLLECTION_ENABLED=false` 是默认值，此时“立即采集”按钮禁用且 API 返回 `403`；保存设置本身不会访问 Wildberries。
+
+启用后，手动采集会立即返回任务 ID，页面轮询 `queued/running/success/failed/blocked` 状态并展示快照、内容版本、排名、证据摘要和用户可理解的错误。应用内调度器只处理已启用且到期的配置，MVP 保持串行、最高每天两次；多副本部署应改用独立任务队列和调度锁。
+
+安全预览命令不会访问网络：
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.tasks.collect_competitors --due-only --dry-run
+```
+
+活跃度只有在至少 3 个有效公开观察且覆盖 2 个时间点后才计算。它不是竞品真实费用、预算、出价、CPC 或 ROAS，不得用于财务核算。字段、错误状态、证据保留和受控真实验证方法见 `docs/COMPETITOR_MONITORING.md`。
 
 ## 同步
 
@@ -152,4 +182,4 @@ npm run build
 - 出站请求限于集中白名单；导出不接受文件路径；ORM 使用参数化查询。
 - `WB_API_READ_ONLY=true` 且 `ENABLE_WB_WRITE_ACTIONS=false` 是默认且受配置校验的状态。
 
-更多说明见 `docs/ARCHITECTURE.md`、`docs/DATA_SOURCES.md`、`docs/METRICS.md`、`docs/COMPLIANCE.md`、`docs/API.md`、`docs/USER_GUIDE.md`、`docs/REAL_API_VALIDATION.md`、`docs/BETA_ACCEPTANCE.md` 和 `docs/OPERATIONS.md`。
+更多说明见 `docs/ARCHITECTURE.md`、`docs/COMPETITOR_MONITORING.md`、`docs/DATA_SOURCES.md`、`docs/METRICS.md`、`docs/COMPLIANCE.md`、`docs/API.md`、`docs/USER_GUIDE.md`、`docs/REAL_API_VALIDATION.md`、`docs/BETA_ACCEPTANCE.md` 和 `docs/OPERATIONS.md`。

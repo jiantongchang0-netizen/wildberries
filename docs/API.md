@@ -32,6 +32,10 @@ Base URL：`http://localhost:8000/api/v1`。除登录和健康检查外，所有
 - `GET /search-clusters?date_from=&date_to=&limit=`：搜索簇统计。
 - `GET /recommendations?severity=&confidence=`：规则建议。
 - `GET /competitors/{product_id}/activity`：公开投放活跃度估算。
+- `GET/PATCH /competitors/{product_id}/monitoring-config`：读取或更新地区、关键词、频率和采集范围；保存设置本身不访问外网。
+- `POST /competitors/{product_id}/collect`：创建手动公开采集任务；全局开关关闭时返回 `403`，已有活动任务时返回 `409`。
+- `GET /collection-jobs/{job_id}`：读取 `queued/running/success/partial_success/failed/blocked` 状态和安全错误摘要。
+- `GET /competitors/{product_id}/collection-status`：组合返回配置、最近任务、快照、排名、活跃度和来源状态。
 - `GET /search-observations`：带地区、环境和公开来源标签的排名观察。
 
 ## 同步、导出与健康
