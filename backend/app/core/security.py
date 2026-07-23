@@ -27,6 +27,8 @@ SENSITIVE_KEYS = {
     "set-cookie",
     "password",
     "secret",
+    "device_token",
+    "pairing_code",
 }
 
 
@@ -37,6 +39,7 @@ class LoginAttemptStore:
 
 
 _login_attempts = LoginAttemptStore(defaultdict(deque), threading.Lock())
+_browser_requests = LoginAttemptStore(defaultdict(deque), threading.Lock())
 
 
 def mask_secret(value: str | None) -> str | None:
@@ -133,6 +136,29 @@ def record_login_failure(client_id: str) -> None:
 def clear_login_failures(client_id: str) -> None:
     with _login_attempts.lock:
         _login_attempts.attempts.pop(client_id, None)
+
+
+def check_browser_rate_limit(
+    key: str,
+    settings: Settings,
+    *,
+    limit: int | None = None,
+) -> None:
+    now = time.monotonic()
+    window = 60
+    maximum = limit or settings.browser_observation_rate_limit_per_minute
+    with _browser_requests.lock:
+        attempts = _browser_requests.attempts[key]
+        cutoff = now - window
+        while attempts and attempts[0] < cutoff:
+            attempts.popleft()
+        if len(attempts) >= maximum:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="浏览器观察请求过多，请稍后重试",
+                headers={"Retry-After": str(window)},
+            )
+        attempts.append(now)
 
 
 def encrypt_token(token: str, settings: Settings | None = None) -> str:

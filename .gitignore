@@ -11,6 +11,7 @@ htmlcov/
 *.sqlite3
 node_modules/
 .next/
+*.tsbuildinfo
 coverage/
 playwright-report/
 test-results/
@@ -22,3 +23,5 @@ var/
 backups/
 runtime/
 work/
+browser-extension/dist/
+browser-extension/artifacts/

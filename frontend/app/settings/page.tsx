@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { EyeOff, KeyRound, LockKeyhole, Save, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { BrowserCaptureSettings } from "@/components/browser-capture-settings";
 import { DataBadge, ErrorState, LoadingState, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -70,6 +71,7 @@ export default function SettingsPage() {
         </div>):<div className="p-8 text-center text-sm text-[#8d8491]">尚未配置真实账户；Demo 模式可正常运行。</div>}</div>}
       </section>
     </div>
+    <BrowserCaptureSettings/>
     <section className="card mt-5 p-5"><div className="mb-4 flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-emerald-700"/><h2 className="font-bold">安全默认值</h2></div><p className="text-sm text-[#756d7b]">默认时区 Europe/Moscow，货币 RUB，官方接口只读，公开采集默认关闭。Bearer 会话不使用 Cookie，因此当前 API 不暴露基于 Cookie 的 CSRF 面。</p></section>
   </AppShell>;
 }

@@ -238,6 +238,214 @@ class CompetitorActivityOut(BaseModel):
     disclaimer: str
 
 
+CaptureSource = Literal["json_ld", "visible_dom", "manual"]
+CaptureConfidence = Literal["high", "medium", "low"]
+
+
+class BrowserCapturedField(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Any = None
+    source: CaptureSource
+    confidence: CaptureConfidence
+    selector_version: str = Field(min_length=1, max_length=120)
+    warning: str | None = Field(default=None, max_length=500)
+    original_parsed_value: Any = None
+    manual_value: Any = None
+
+    @field_validator("value", "original_parsed_value", "manual_value")
+    @classmethod
+    def limit_value(cls, value: Any) -> Any:
+        if isinstance(value, str) and len(value) > 4000:
+            raise ValueError("字段文本过长")
+        if isinstance(value, list):
+            if len(value) > 50 or any(
+                not isinstance(item, str) or len(item) > 500 for item in value
+            ):
+                raise ValueError("字段列表过长")
+        if isinstance(value, (dict, tuple, set)):
+            raise ValueError("字段值类型不受支持")
+        return value
+
+
+class BrowserObservationPayloadBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_url: str = Field(min_length=1, max_length=2000)
+    client_observed_at: datetime
+    fields: dict[str, BrowserCapturedField] = Field(min_length=1, max_length=40)
+    confirmed: bool = False
+    create_competitor: bool = False
+
+    @field_validator("fields")
+    @classmethod
+    def safe_field_names(
+        cls, fields: dict[str, BrowserCapturedField]
+    ) -> dict[str, BrowserCapturedField]:
+        for name in fields:
+            if not name.replace("_", "").isalnum() or len(name) > 80:
+                raise ValueError("字段名称不受支持")
+        return fields
+
+
+class BrowserProductObservationPayload(BrowserObservationPayloadBase):
+    observation_type: Literal["product"]
+
+    @field_validator("fields")
+    @classmethod
+    def product_fields_only(
+        cls, fields: dict[str, BrowserCapturedField]
+    ) -> dict[str, BrowserCapturedField]:
+        allowed = {
+            "nm_id",
+            "title",
+            "brand",
+            "seller_name",
+            "current_price",
+            "original_price",
+            "discount_percent",
+            "rating",
+            "review_count",
+            "availability_status",
+            "delivery_text",
+            "promotion_labels",
+            "main_image_url",
+            "region",
+            "notes",
+        }
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"商品观察包含未知字段：{', '.join(sorted(unknown))}")
+        return fields
+
+
+class BrowserSearchObservationPayload(BrowserObservationPayloadBase):
+    observation_type: Literal["search_position"]
+
+    @field_validator("fields")
+    @classmethod
+    def search_fields_only(
+        cls, fields: dict[str, BrowserCapturedField]
+    ) -> dict[str, BrowserCapturedField]:
+        allowed = {
+            "target_nm_id",
+            "keyword",
+            "region",
+            "page_number",
+            "organic_position",
+            "sponsored_detected",
+            "sponsored_position",
+            "confidence",
+        }
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"搜索观察包含未知字段：{', '.join(sorted(unknown))}")
+        return fields
+
+
+BrowserObservationPayload = BrowserProductObservationPayload | BrowserSearchObservationPayload
+
+
+class ProductSnapshotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    observed_at: datetime
+    client_observed_at: datetime | None
+    price: Decimal | None
+    original_price: Decimal | None
+    discount_percent: Decimal | None
+    rating: Decimal | None
+    review_count: int | None
+    availability_status: str | None
+    delivery_text: str | None
+    promotion_labels: list[str] | None
+    collection_status: str
+    data_source: str
+    collector_version: str | None
+    selector_version: str | None
+    source_url: str | None
+    title: str | None
+    brand: str | None
+    seller_name: str | None
+    main_image_url: str | None
+    region: str | None
+    notes: str | None
+    field_confidence: dict[str, Any] | None
+    parse_warnings: list[str] | None
+    payload_hash: str | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    deleted_at: datetime | None
+    deleted_by: str | None
+    deletion_reason: str | None
+
+
+class BrowserObservationPreviewOut(BaseModel):
+    observation_type: Literal["product", "search_position"]
+    valid: bool
+    normalized_fields: dict[str, Any]
+    field_metadata: dict[str, BrowserCapturedField]
+    errors: list[str]
+    warnings: list[str]
+    low_confidence_fields: list[str]
+    product_id: int | None
+    product_exists: bool
+    ownership_type: str | None
+    can_create_competitor: bool
+
+
+class BrowserObservationCommitOut(BaseModel):
+    observation_type: Literal["product", "search_position"]
+    product_id: int
+    snapshot_id: int | None = None
+    ranking_id: int | None = None
+    observed_at: datetime
+    client_observed_at: datetime
+    data_source: Literal["manual_browser_capture"] = "manual_browser_capture"
+    duplicate: bool
+    existing_snapshot_id: int | None = None
+
+
+class BrowserPairingCodeOut(BaseModel):
+    pairing_code: str
+    expires_at: datetime
+    expires_in: int
+
+
+class BrowserPairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pairing_code: str = Field(min_length=6, max_length=32)
+    device_name: str = Field(min_length=1, max_length=160)
+
+
+class BrowserPairOut(BaseModel):
+    device_id: int
+    device_name: str
+    device_token: str
+    token_masked: str
+    expires_at: datetime
+    permissions: list[str]
+
+
+class BrowserDeviceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    token_masked: str
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+class BrowserExtensionConfigOut(BaseModel):
+    api_version: str
+    max_body_bytes: int
+    allowed_hosts: list[str]
+    manual_capture_enabled: bool
+    automatic_public_collection_enabled: bool
+    permissions: list[str]
+
+
 class ErrorBody(BaseModel):
     code: str
     message: str

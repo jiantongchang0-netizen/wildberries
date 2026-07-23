@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>WB 公开页面采集助手</title>
+    <style>
+      :root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#2d2430;background:#faf7fc}
+      body{width:420px;min-height:520px;margin:0}
+      header{padding:18px;background:linear-gradient(135deg,#351541,#7c2db8);color:#fff}
+      h1{font-size:17px;margin:0 0 6px} p{margin:0;line-height:1.5}
+      main{padding:16px}.notice{font-size:12px;padding:11px;border:1px solid #e6d7eb;border-radius:12px;background:#fff}
+      .status{margin:12px 0;padding:10px;border-radius:10px;background:#f1e8f5;font-size:12px;white-space:pre-wrap}
+      .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+      button{border:0;border-radius:10px;padding:9px 12px;font-weight:700;cursor:pointer}
+      button.primary{background:#7c2db8;color:#fff}button.secondary{background:#eee7f1;color:#4d3158}
+      button.danger{background:#fff0f4;color:#a7194f}button:disabled{opacity:.45;cursor:not-allowed}
+      label{display:block;font-size:11px;font-weight:700;margin:9px 0}.field{box-sizing:border-box;width:100%;margin-top:4px;padding:8px;border:1px solid #ddd2e1;border-radius:8px;background:#fff}
+      .meta{display:flex;gap:5px;margin-top:3px;font-size:10px;color:#7d7082}.badge{padding:2px 5px;border-radius:6px;background:#eee7f1}
+      .warning{color:#9a5a00}.hidden{display:none}.scroll{max-height:320px;overflow:auto;padding-right:4px}
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>WB 公开页面采集助手</h1>
+      <p>仅在你点击后读取当前页面已公开展示的信息。</p>
+    </header>
+    <main>
+      <div class="notice">本扩展只读取当前页面已公开展示的内容，不会绕过平台验证，不会读取 Cookie 或登录凭据。</div>
+      <div id="status" class="status">尚未读取当前页面。</div>
+      <section id="search-inputs" class="hidden">
+        <label>关键词<input id="search-keyword" class="field" autocomplete="off"></label>
+        <label>地区<input id="search-region" class="field" value="Москва" autocomplete="off"></label>
+        <label>目标 nmId<input id="search-target" class="field" inputmode="numeric" autocomplete="off"></label>
+        <label>当前页码<input id="search-page" class="field" type="number" min="1" value="1"></label>
+      </section>
+      <div class="actions">
+        <button id="read" class="primary">读取当前页面</button>
+        <button id="reread" class="secondary" disabled>重新读取</button>
+        <button id="edit" class="secondary" disabled>编辑数据</button>
+      </div>
+      <div id="fields" class="scroll"></div>
+      <div class="actions">
+        <button id="save" class="primary" disabled>保存到本地工作台</button>
+        <button id="options" class="secondary">配对设置</button>
+        <button id="cancel" class="danger">取消</button>
+      </div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -102,6 +102,19 @@ python -m app.tools.capture_wb_contract --endpoint campaign-stats --campaign-id 
 
 进入“商品管理”，每行输入一个标准 URL、带查询参数的 URL、移动端 URL 或 nmId，选择“自有商品”或“竞品”。解析器不会跟随短链重定向，也不会对任意 URL 发起请求；无法直接解析的短链应先由用户在浏览器中展开。
 
+## Chrome 浏览器人工采集助手
+
+自动 Playwright 公开采集默认保持 `PUBLIC_COLLECTION_ENABLED=false`。浏览器人工采集由独立的
+`BROWSER_OBSERVATION_ENABLED=true` 控制，两者互不影响。扩展源码在
+`browser-extension/`，运行 `npm ci && npm run build && npm run package` 后，可加载
+`browser-extension/dist/`，安装包生成到
+`browser-extension/artifacts/wb-browser-capture-assistant.zip`。
+
+扩展仅在用户点击“读取当前页面”后解析当前已展示的 Wildberries DOM，并在用户再次确认后才把
+预览数据发送到 `http://localhost:8000`。它不会自动打开、刷新、搜索、滚动或翻页，也不会读取
+Cookie、浏览器存储、账户凭据或 WB Token。保存的数据来源固定为
+`manual_browser_capture`，采集器版本为 `chrome-extension-v1`。
+
 ## 同步
 
 - Demo：在“同步与系统状态”页运行，幂等装载 fixtures 并保存任务记录。

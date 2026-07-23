@@ -1,5 +1,7 @@
 from app.models.entities import (
     AdvertisingCampaign,
+    BrowserDevice,
+    BrowserPairingCode,
     CampaignDailyStat,
     CampaignProduct,
     Product,
@@ -24,4 +26,6 @@ __all__ = [
     "PublicPromotionObservation",
     "SyncJob",
     "Recommendation",
+    "BrowserDevice",
+    "BrowserPairingCode",
 ]
