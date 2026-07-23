@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "WB 公开页面采集助手",
+  "version": "1.0.0",
+  "description": "在用户明确点击后读取当前 Wildberries 页面已公开展示的信息，并保存到本机工作台。",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": [
+    "https://www.wildberries.ru/*",
+    "http://localhost:8000/*"
+  ],
+  "action": {
+    "default_title": "采集当前公开页面",
+    "default_popup": "popup.html",
+    "default_icon": "icons/icon.svg"
+  },
+  "icons": {
+    "16": "icons/icon.svg",
+    "48": "icons/icon.svg",
+    "128": "icons/icon.svg"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://www.wildberries.ru/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

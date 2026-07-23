@@ -7,12 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "vitest --environment jsdom"
+    "test": "vitest --environment jsdom",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.1.0",
     "lucide-react": "^0.468.0",
-    "next": "16.2.10",
+    "next": "16.2.11",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "recharts": "^3.1.0",
@@ -25,9 +26,13 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "eslint": "^9.17.0",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.2.11",
     "jsdom": "^25.0.0",
     "typescript": "^5.7.0",
     "vitest": "^2.1.0"
+  },
+  "overrides": {
+    "postcss": "8.5.10",
+    "sharp": "0.35.0"
   }
 }

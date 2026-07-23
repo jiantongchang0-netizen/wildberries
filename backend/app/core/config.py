@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Annotated
 
 from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -33,12 +34,19 @@ class Settings(BaseSettings):
     demo_mode: bool = True
     scheduler_enabled: bool = True
     log_level: str = "INFO"
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
     request_timeout_seconds: float = 20.0
     external_response_max_bytes: int = 10_000_000
     session_ttl_seconds: int = 28_800
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_seconds: int = 300
+    browser_observation_enabled: bool = True
+    browser_pairing_code_ttl_seconds: int = Field(default=600, ge=60, le=600)
+    browser_device_token_ttl_days: int = Field(default=90, ge=1, le=365)
+    browser_observation_max_body_bytes: int = Field(default=65_536, ge=16_384, le=1_048_576)
+    browser_observation_rate_limit_per_minute: int = Field(default=20, ge=1, le=120)
     database_pool_size: int = 5
     database_max_overflow: int = 10
     default_page_size: int = 25

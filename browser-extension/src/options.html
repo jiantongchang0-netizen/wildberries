@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>WB 浏览器采集助手设置</title>
+    <style>
+      :root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#2f2532;background:#f7f2f9}
+      body{margin:0;padding:40px}main{max-width:680px;margin:auto;background:#fff;border:1px solid #eadfed;border-radius:20px;padding:28px;box-shadow:0 12px 40px #4c27551a}
+      h1{margin:0 0 8px}.notice,.status{margin-top:18px;padding:13px;border-radius:12px;background:#f3ebf6;line-height:1.6}
+      label{display:block;margin-top:18px;font-weight:700}.field{box-sizing:border-box;width:100%;margin-top:6px;padding:11px;border:1px solid #d9cadd;border-radius:10px}
+      button{margin-top:18px;margin-right:8px;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:#7c2db8;color:#fff}button.secondary{background:#eee7f1;color:#4d3158}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>本机配对</h1>
+      <p>先登录 WB Ad Intelligence，在“设置”中生成 10 分钟有效的一次性配对码。</p>
+      <div class="notice">设备令牌仅能预览、提交公开观察和读取匹配的 competitor 商品，不能访问管理员接口、WB Token 或账户设置。</div>
+      <form id="pair-form">
+        <label>设备名称<input id="device-name" class="field" maxlength="160" value="我的 Chrome" autocomplete="off" required></label>
+        <label>一次性配对码<input id="pairing-code" class="field" maxlength="32" autocomplete="off" required></label>
+        <button type="submit">完成配对</button>
+        <button type="button" id="clear" class="secondary">清除此浏览器的配对</button>
+      </form>
+      <div id="status" class="status">正在读取本机配对状态…</div>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

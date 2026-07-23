@@ -1,0 +1,26 @@
+{
+  "name": "wb-browser-capture-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run --environment jsdom",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && node package.mjs"
+  },
+  "devDependencies": {
+    "@types/archiver": "^8.0.0",
+    "@types/chrome": "^0.0.287",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.10.0",
+    "archiver": "^8.0.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.17.0",
+    "jsdom": "^25.0.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^2.1.0"
+  }
+}

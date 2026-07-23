@@ -167,3 +167,37 @@ export type Health = {
   rate_limit_count: number;
   collector_failure_count: number;
 };
+
+export type ProductSnapshot = {
+  id: number;
+  product_id: number;
+  observed_at: string;
+  client_observed_at: string | null;
+  price: number | null;
+  original_price: number | null;
+  discount_percent: number | null;
+  rating: number | null;
+  review_count: number | null;
+  availability_status: string | null;
+  delivery_text: string | null;
+  promotion_labels: string[] | null;
+  collection_status: string;
+  data_source: string;
+  collector_version: string | null;
+  selector_version: string | null;
+  source_url: string | null;
+  title: string | null;
+  brand: string | null;
+  seller_name: string | null;
+  main_image_url: string | null;
+  region: string | null;
+  notes: string | null;
+  field_confidence: Record<string, "high" | "medium" | "low"> | null;
+  parse_warnings: string[] | null;
+  payload_hash: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  deletion_reason: string | null;
+};

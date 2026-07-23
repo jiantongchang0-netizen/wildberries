@@ -92,6 +92,25 @@ class ProductSnapshot(Base):
     promotion_labels: Mapped[list[str] | None] = mapped_column(JSON)
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     collection_status: Mapped[str] = mapped_column(String(40), default="success")
+    client_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data_source: Mapped[str] = mapped_column(String(80), default="legacy")
+    collector_version: Mapped[str | None] = mapped_column(String(120))
+    selector_version: Mapped[str | None] = mapped_column(String(120))
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    title: Mapped[str | None] = mapped_column(String(500))
+    brand: Mapped[str | None] = mapped_column(String(240))
+    seller_name: Mapped[str | None] = mapped_column(String(240))
+    main_image_url: Mapped[str | None] = mapped_column(String(1000))
+    region: Mapped[str | None] = mapped_column(String(160))
+    notes: Mapped[str | None] = mapped_column(Text)
+    field_confidence: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    parse_warnings: Mapped[list[str] | None] = mapped_column(JSON)
+    payload_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    deleted_by: Mapped[str | None] = mapped_column(String(160))
+    deletion_reason: Mapped[str | None] = mapped_column(String(500))
     product: Mapped[Product] = relationship(back_populates="snapshots")
 
 
@@ -201,6 +220,42 @@ class SearchPositionObservation(Base):
     sponsored_position: Mapped[int | None]
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     collection_status: Mapped[str] = mapped_column(String(40), default="success")
+    client_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    selector_version: Mapped[str | None] = mapped_column(String(120))
+    collector_version: Mapped[str | None] = mapped_column(String(120))
+    data_source: Mapped[str] = mapped_column(String(80), default="legacy")
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    confidence: Mapped[str | None] = mapped_column(String(20))
+    parse_warnings: Mapped[list[str] | None] = mapped_column(JSON)
+    payload_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
+class BrowserPairingCode(Base):
+    __tablename__ = "browser_pairing_codes"
+    __table_args__ = (Index("ix_browser_pairing_expiry", "expires_at", "used_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(String(160))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("browser_devices.id", ondelete="SET NULL")
+    )
+
+
+class BrowserDevice(Base):
+    __tablename__ = "browser_devices"
+    __table_args__ = (Index("ix_browser_device_active", "revoked_at", "expires_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    token_masked: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PublicPromotionObservation(Base):
